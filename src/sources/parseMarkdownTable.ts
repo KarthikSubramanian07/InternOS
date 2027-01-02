@@ -16,6 +16,7 @@ import { fetchWithTimeout, parseDateOrAge } from "../util";
 
 export interface RepoSource {
   source: string;
+  /** Tried in order; the first one that yields jobs is used. */
   rawUrls: string[];
   categoryHint?: string;
 }
@@ -24,19 +25,20 @@ const CLOSED = /🔒|🚫|\bclosed\b(?![- ](?:loop|end|caption))/i;
 const CONTINUATION = new Set(["↳", "⤷", "->", "→", "«", "same", ""]);
 
 export async function fetchRepoSource(repo: RepoSource): Promise<RawJob[]> {
-  const chunks: string[] = [];
   for (const url of repo.rawUrls) {
     try {
       const res = await fetchWithTimeout(url, {
         headers: { "User-Agent": "InternOS/0.1 (+https://github.com/internos)" },
       });
-      if (res.ok) chunks.push(await res.text());
-      else if (res.status !== 404) console.warn(`${repo.source} ${url}: HTTP ${res.status}`);
+      if (res.ok) {
+        const jobs = parseJobsFromMarkdown(await res.text(), repo);
+        if (jobs.length) return jobs;
+      } else if (res.status !== 404) console.warn(`${repo.source} ${url}: HTTP ${res.status}`);
     } catch (err) {
       console.warn(`${repo.source} ${url}: ${(err as Error).message}`);
     }
   }
-  return parseJobsFromMarkdown(chunks.join("\n\n"), repo);
+  return [];
 }
 
 export function parseJobsFromMarkdown(markdown: string, repo: RepoSource): RawJob[] {

@@ -3,7 +3,7 @@ import { fetchRepoSource } from "./parseMarkdownTable";
 
 /**
  * vanshb03/Summer2027-Internships — same generated-table format as SimplifyJobs,
- * one year ahead. Try both `dev` and `main`.
+ * one year ahead. `dev` first, `main` as the fallback.
  */
 export function fetchVanshb03(): Promise<RawJob[]> {
   return fetchRepoSource({

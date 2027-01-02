@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { parseJobsFromMarkdown } from "../src/sources/parseMarkdownTable";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { fetchRepoSource, parseJobsFromMarkdown } from "../src/sources/parseMarkdownTable";
 
 describe("parseJobsFromMarkdown — HTML tables (Simplify/vanshb03 style)", () => {
   const html = `
@@ -141,5 +141,30 @@ describe("parseJobsFromMarkdown — row details", () => {
 
   it("strips the 🔥 marker so the company matches other sources", () => {
     expect(pipe("| 🔥 Apple | iOS Intern | NYC | https://x.com/1 | 2d |")[0].company).toBe("Apple");
+  });
+});
+
+describe("fetchRepoSource", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const TABLE = "| Company | Role | Link |\n|---|---|---|\n| Acme | SWE Intern | https://a.com/1 |";
+  const repo = { source: "github:test/x", rawUrls: ["https://raw/dev", "https://raw/main"] };
+  const fetchWith = async (pages: Record<string, string>) => {
+    const fetched: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      fetched.push(url);
+      return url in pages ? new Response(pages[url]) : new Response("", { status: 404 });
+    });
+    return { jobs: await fetchRepoSource(repo), fetched };
+  };
+
+  it("does not fetch the fallback branch when the first one has jobs", async () => {
+    const r = await fetchWith({ "https://raw/dev": TABLE, "https://raw/main": TABLE });
+    expect(r.jobs).toHaveLength(1);
+    expect(r.fetched).toEqual(["https://raw/dev"]);
+  });
+
+  it("uses the fallback when the first branch is missing or has no table", async () => {
+    expect((await fetchWith({ "https://raw/main": TABLE })).jobs).toHaveLength(1);
+    expect((await fetchWith({ "https://raw/dev": "moved", "https://raw/main": TABLE })).jobs).toHaveLength(1);
   });
 });
