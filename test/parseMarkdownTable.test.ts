@@ -91,3 +91,55 @@ describe("parseJobsFromMarkdown — skips closed/locked rows", () => {
     expect(jobs.map((j) => j.company)).toEqual(["Acme"]);
   });
 });
+
+describe("parseJobsFromMarkdown — row details", () => {
+  const src = { source: "github:test/x" };
+  const pipe = (...rows: string[]) =>
+    parseJobsFromMarkdown(["| Company | Role | Location | Link | Date |", "|---|---|---|---|---|", ...rows].join("\n"), src);
+  const html = (...rows: string[][]) =>
+    parseJobsFromMarkdown(
+      `<table><tr><th>Company</th><th>Role</th><th>Location</th><th>Application</th><th>Age</th></tr>${rows
+        .map((cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`)
+        .join("")}</table>`,
+      src,
+    );
+
+  it("gives a ↳ row to the closed company above it, not the one before", () => {
+    const expected = [["Google", "SWE Intern"], ["Meta", "ML Intern"]];
+    const fromPipe = pipe(
+      "| Google | SWE Intern | NYC | https://x.com/1 | 2d |",
+      "| Meta | SWE Intern | NYC | 🔒 | 2d |",
+      "| ↳ | ML Intern | NYC | https://x.com/3 | 2d |",
+    );
+    const fromHtml = html(
+      ["Google", "SWE Intern", "NYC", '<a href="https://x.com/1">Apply</a>', "2d"],
+      ["Meta", "SWE Intern", "NYC", "🔒", "2d"],
+      ["↳", "ML Intern", "NYC", '<a href="https://x.com/3">Apply</a>', "2d"],
+    );
+    expect(fromPipe.map((j) => [j.company, j.role])).toEqual(expected);
+    expect(fromHtml.map((j) => [j.company, j.role])).toEqual(expected);
+  });
+
+  it("drops rows marked closed but keeps titles that only contain the word", () => {
+    const jobs = pipe(
+      "| A | Closed-Loop Controls Intern | NYC | https://x.com/1 | 2d |",
+      "| B | SWE Intern | NYC | Closed https://x.com/2 | 2d |",
+      "| C | Undisclosed Project Intern | NYC | https://x.com/3 | 2d |",
+    );
+    expect(jobs.map((j) => j.company)).toEqual(["A", "C"]);
+  });
+
+  it("keeps the Greenhouse job id in embedded board links", () => {
+    const [job] = pipe("| A | SWE Intern | NYC | https://a.com/careers?gh_jid=42&gh_src=list | 2d |");
+    expect(job.url).toBe("https://a.com/careers?gh_jid=42");
+  });
+
+  it("does not split a cell at an escaped pipe", () => {
+    const [job] = pipe("| [Foo](https://foo.com) | SWE \\| ML Intern | NYC | https://foo.com/apply/9 | 2d |");
+    expect(job).toMatchObject({ role: "SWE | ML Intern", location: "NYC", url: "https://foo.com/apply/9" });
+  });
+
+  it("strips the 🔥 marker so the company matches other sources", () => {
+    expect(pipe("| 🔥 Apple | iOS Intern | NYC | https://x.com/1 | 2d |")[0].company).toBe("Apple");
+  });
+});

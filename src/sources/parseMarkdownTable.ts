@@ -20,6 +20,7 @@ export interface RepoSource {
   categoryHint?: string;
 }
 
+const CLOSED = /🔒|🚫|\bclosed\b(?![- ](?:loop|end|caption))/i;
 const CONTINUATION = new Set(["↳", "⤷", "->", "→", "«", "same", ""]);
 
 export async function fetchRepoSource(repo: RepoSource): Promise<RawJob[]> {
@@ -87,7 +88,6 @@ function parsePipeTables(markdown: string, repo: RepoSource): RawJob[] {
       continue;
     }
     if (isSeparator(line) || !cols) continue;
-    if (/🔒|🚫|closed/i.test(line)) continue;
 
     // Resolve company: from its column (with ↳-continuation), or the last heading.
     let company: string;
@@ -98,6 +98,8 @@ function parsePipeTables(markdown: string, repo: RepoSource): RawJob[] {
       company = CONTINUATION.has(raw.trim()) ? lastCompany : cleanCompany(raw);
       if (company) lastCompany = company;
     }
+    // Only after the company is known: the next row may be a ↳ that refers to it.
+    if (CLOSED.test(line)) continue;
 
     const role = cleanText(cellAt(cells, cols.role));
     const location =
@@ -138,7 +140,6 @@ function parseHtmlTables(markdown: string, repo: RepoSource): RawJob[] {
       lastCompany = "";
       continue;
     }
-    if (/🔒|🚫|closed/i.test(rowHtml)) continue;
 
     const cols = headerCols ?? positionalCols(cells);
     const rawCompanyCell = cells[cols.company] ?? "";
@@ -146,6 +147,7 @@ function parseHtmlTables(markdown: string, repo: RepoSource): RawJob[] {
     const company =
       CONTINUATION.has(companyText) || companyText === "" ? lastCompany : companyText;
     if (company) lastCompany = company;
+    if (CLOSED.test(rowHtml)) continue;
 
     const role = cleanCellHtml(cells[cols.role] ?? "");
     const location = cleanCellHtml(cells[cols.location] ?? "");
@@ -194,8 +196,8 @@ function mapColumns(headers: string[]): ColumnMap {
 function splitPipeRow(line: string): string[] {
   let s = line.trim();
   if (s.startsWith("|")) s = s.slice(1);
-  if (s.endsWith("|")) s = s.slice(0, -1);
-  return s.split("|").map((c) => c.trim());
+  s = s.replace(/(?<!\\)\|$/, "");
+  return s.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim());
 }
 
 function isSeparator(line: string): boolean {
@@ -221,7 +223,7 @@ function sanitizeUrl(u: string): string {
   try {
     const url = new URL(u);
     for (const key of [...url.searchParams.keys()]) {
-      if (/^utm_|^ref$|^gh_src$|^gh_jid$/i.test(key)) url.searchParams.delete(key);
+      if (/^utm_|^ref$|^gh_src$/i.test(key)) url.searchParams.delete(key);
     }
     return url.toString();
   } catch {
@@ -250,7 +252,7 @@ function cleanText(cell: string): string {
     .replace(/\*\*|__|`/g, "")
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
-    .replace(/🔒|🎓|🛂|🇺🇸|➕/gu, "")
+    .replace(/🔒|🚫|🔥|🎓|🛂|🇺🇸|➕/gu, "")
     .replace(/\s+/g, " ")
     .trim();
 }
