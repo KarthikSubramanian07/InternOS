@@ -19,11 +19,9 @@ export function hashJob(job: Pick<Job, "company" | "role" | "location">): string
 
 /** Loose location normalization so "San Jose" and "San Jose, CA" dedupe together. */
 function normalizeLocation(loc: string): string {
-  const n = normalize(loc);
-  if (!n || /remote|anywhere|us|usa|united states/.test(n)) return n.split(/[,;]/)[0].trim();
   // Keep only the first locality token (before a comma/semicolon) to fold
   // "City, State" and "City" variants of the same posting together.
-  return n.split(/[,;]/)[0].trim();
+  return normalize(loc).split(/[,;]/)[0].trim();
 }
 
 function fnv1a(str: string, seed: number): string {
@@ -123,9 +121,18 @@ export function relativeAgeToIso(input: unknown): string | null {
   return isoDaysAgo(days);
 }
 
+/** "Dec 20" → the most recent Dec 20. `new Date` alone would pick the year 2001. */
+function yearlessToIso(input: unknown): string | null {
+  const t = typeof input === "string" ? input.trim() : "";
+  if (!/^[A-Za-z]{3,9}\.? \d{1,2}$/.test(t)) return null;
+  const year = new Date().getUTCFullYear();
+  const iso = toIsoDate(`${t} ${year} UTC`);
+  return iso && iso > isoDaysAgo(0) ? toIsoDate(`${t} ${year - 1} UTC`) : iso;
+}
+
 /** Absolute date first, then relative age. Used for the GitHub list date/age columns. */
 export function parseDateOrAge(input: unknown): string | null {
-  return toIsoDate(input) ?? relativeAgeToIso(input);
+  return yearlessToIso(input) ?? toIsoDate(input) ?? relativeAgeToIso(input);
 }
 
 /** UTF-8 → base64url (no padding). Used for the Gmail RFC-822 raw message. */
@@ -168,17 +175,11 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Fetch with a timeout so a single slow board can't stall the whole cron run. */
+/** Fetch with a timeout, covering the body too, so one slow board can't stall the whole run. */
 export async function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
   timeoutMs = 15000,
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }

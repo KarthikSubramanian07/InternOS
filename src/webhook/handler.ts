@@ -5,7 +5,9 @@ import {
   NotionClient,
   draftsToUpdateProperties,
   readJobFromPage,
+  val,
 } from "../notion/client";
+import { P } from "../notion/schema";
 import { draftApplication } from "../drafting/groq";
 import { createGmailDraft } from "../gmail/drafts";
 
@@ -47,6 +49,14 @@ export async function handleWebhook(
     return Response.json({ ok: false, error: "no page id in payload" }, { status: 400 });
   }
 
+  // Unticking Apply asks for a fresh draft on the next tick. Only automations that
+  // fire on any change to the box (not just "is checked") send this.
+  const box = (payload?.data ?? payload?.page)?.properties?.[P.apply];
+  if (box?.checkbox === false) {
+    await env.JOBS.delete(`drafted:${pageId}`);
+    return Response.json({ ok: true, status: "unchecked", pageId });
+  }
+
   ctx.waitUntil(draftWithGuard(env, pageId));
   return Response.json({ ok: true, status: "processing", pageId });
 }
@@ -54,15 +64,21 @@ export async function handleWebhook(
 /**
  * Draft for one page, guarded against duplicate work. Shared by the webhook and
  * the cron poll (src/poll.ts) so a checked box gets drafted exactly once whether
- * it arrives via webhook or is discovered by polling. On failure the guard is
- * cleared so it retries next poll / on re-check.
+ * it arrives via webhook or is discovered by polling. While drafting, the guard
+ * is a short lease, so a killed run frees the row by itself; only a finished
+ * draft holds it for a day. On failure, or if Apply turns out to be unchecked,
+ * it is cleared so the next poll or check can draft.
  */
 export async function draftWithGuard(env: Env, pageId: string): Promise<"drafted" | "skipped" | "failed"> {
   const guardKey = `drafted:${pageId}`;
   if (await env.JOBS.get(guardKey)) return "skipped";
-  await env.JOBS.put(guardKey, "1", { expirationTtl: 86400 });
+  await env.JOBS.put(guardKey, "working", { expirationTtl: 300 });
   try {
-    await processDrafting(pageId, env);
+    if (!(await processDrafting(pageId, env))) {
+      await env.JOBS.delete(guardKey);
+      return "skipped";
+    }
+    await env.JOBS.put(guardKey, "1", { expirationTtl: 86400 });
     return "drafted";
   } catch (err) {
     console.error("drafting failed:", (err as Error).stack ?? err);
@@ -71,7 +87,8 @@ export async function draftWithGuard(env: Env, pageId: string): Promise<"drafted
   }
 }
 
-async function processDrafting(pageId: string, env: Env): Promise<void> {
+/** Returns false when there was nothing to do because Apply is not checked. */
+async function processDrafting(pageId: string, env: Env): Promise<boolean> {
   const notion = new NotionClient(env.NOTION_TOKEN);
   const page = await notion.getPage(pageId);
   const job = readJobFromPage(page);
@@ -79,7 +96,7 @@ async function processDrafting(pageId: string, env: Env): Promise<void> {
   // Safety: only act when the box is actually checked.
   if (!job.applyChecked) {
     console.log(`page ${pageId}: Apply not checked, skipping`);
-    return;
+    return false;
   }
   if (!job.role && !job.company) {
     throw new Error("page has no company/role to draft against");
@@ -90,23 +107,27 @@ async function processDrafting(pageId: string, env: Env): Promise<void> {
 
   const drafts = await draftApplication(env, job, profile);
 
-  let gmailLink: string | null = null;
+  // Save to Notion before touching Gmail: if this write fails the row is retried,
+  // and a Gmail draft made first would be duplicated on every retry.
+  await notion.updatePage(pageId, draftsToUpdateProperties({ drafts }));
+
   try {
     const tracking =
-      env.TRACK_EMAIL_OPENS === "true" && env.WORKER_BASE_URL
-        ? { pageId, baseUrl: env.WORKER_BASE_URL }
+      env.TRACK_EMAIL_OPENS === "true" && env.WORKER_BASE_URL && env.WEBHOOK_SECRET
+        ? { pageId, baseUrl: env.WORKER_BASE_URL, secret: env.WEBHOOK_SECRET }
         : undefined;
-    gmailLink = await createGmailDraft(
+    const gmailLink = await createGmailDraft(
       env,
       { subject: drafts.recruiter_email.subject, body: drafts.recruiter_email.body },
       tracking,
     );
+    await notion.updatePage(pageId, { [P.gmailDraftLink]: val.url(gmailLink) });
   } catch (err) {
-    console.warn("Gmail draft skipped:", (err as Error).message);
+    console.warn("Gmail draft or its Notion link skipped:", (err as Error).message);
   }
 
-  await notion.updatePage(pageId, draftsToUpdateProperties({ drafts, gmailDraftLink: gmailLink }));
   console.log(`drafted ${job.company} — ${job.role} (${pageId})`);
+  return true;
 }
 
 const UUID_RE = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/i;

@@ -1,17 +1,21 @@
 import type { Env } from "../types";
+import { signTracking } from "../tracking";
 import { base64UrlEncode, fetchWithTimeout } from "../util";
 
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const DRAFTS_URL = "https://gmail.googleapis.com/gmail/v1/users/me/drafts";
 
 /**
- * Create a Gmail *draft* (never sends — we only ever request the compose scope).
+ * Create a Gmail *draft*. Nothing in InternOS sends email, although the compose
+ * scope it needs would allow it.
  * Returns a link to the drafts folder. Throws if Gmail isn't configured, which
  * the caller treats as non-fatal (drafts still get written into Notion).
  */
 export interface Tracking {
   pageId: string;
   baseUrl: string;
+  /** Signs the tracking URLs; see signTracking. */
+  secret: string;
 }
 
 export async function createGmailDraft(
@@ -24,7 +28,7 @@ export async function createGmailDraft(
   }
 
   const accessToken = await getAccessToken(env);
-  const raw = base64UrlEncode(tracking ? buildHtmlMime(msg, tracking) : buildMime(msg));
+  const raw = base64UrlEncode(tracking ? await buildHtmlMime(msg, tracking) : buildMime(msg));
 
   const res = await fetchWithTimeout(
     DRAFTS_URL,
@@ -89,9 +93,9 @@ export function headerSafe(v: string): string {
 }
 
 /** HTML message with a tracking pixel and click-wrapped links (open/click tracking). */
-function buildHtmlMime(msg: { subject: string; body: string; to?: string }, t: Tracking): string {
+async function buildHtmlMime(msg: { subject: string; body: string; to?: string }, t: Tracking): Promise<string> {
   const base = t.baseUrl.replace(/\/$/, "");
-  const pixel = `<img src="${base}/t/o/${t.pageId}" width="1" height="1" alt="" style="display:none">`;
+  const pixel = `<img src="${base}/t/o/${t.pageId}?s=${await signTracking(t.secret, t.pageId)}" width="1" height="1" alt="" style="display:none">`;
   const headers = [
     `To: ${headerSafe(msg.to ?? "")}`,
     `Subject: ${encodeSubject(headerSafe(msg.subject))}`,
@@ -99,18 +103,18 @@ function buildHtmlMime(msg: { subject: string; body: string; to?: string }, t: T
     'Content-Type: text/html; charset="UTF-8"',
     "Content-Transfer-Encoding: 8bit",
   ];
-  const html = `<!doctype html><html><body>${bodyToHtml(msg.body, base, t.pageId)}${pixel}</body></html>`;
+  const html = `<!doctype html><html><body>${await bodyToHtml(msg.body, base, t)}${pixel}</body></html>`;
   return `${headers.join("\r\n")}\r\n\r\n${html}`;
 }
 
-function bodyToHtml(text: string, base: string, pageId: string): string {
+async function bodyToHtml(text: string, base: string, t: Tracking): Promise<string> {
   const urlRe = /(https?:\/\/[^\s<>()]+)/g;
   let out = "";
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = urlRe.exec(text))) {
     out += htmlEscape(text.slice(last, m.index));
-    const wrapped = `${base}/t/c/${pageId}?u=${encodeURIComponent(m[1])}`;
+    const wrapped = `${base}/t/c/${t.pageId}?u=${encodeURIComponent(m[1])}&s=${await signTracking(t.secret, t.pageId, m[1])}`;
     out += `<a href="${htmlEscape(wrapped)}">${htmlEscape(m[1])}</a>`;
     last = m.index + m[1].length;
   }

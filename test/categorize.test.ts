@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { categorize, categorizeAndFilter, type FilterOptions } from "../src/filters/categorize";
+import SHIPPED from "../config/categories.json";
 import type { CategoryConfig, LocationConfig, RawJob } from "../src/types";
 
 const CATEGORIES: CategoryConfig = {
@@ -55,6 +56,37 @@ describe("categorize", () => {
   });
   it("defaults to Other", () => {
     expect(categorize(raw({ role: "Barista" }), CATEGORIES)).toBe("Other");
+  });
+});
+
+describe("categorize — shipped keywords", () => {
+  const category = (role: string) => categorize(raw({ role }), SHIPPED);
+
+  it.each([
+    "Sales Associate Intern",
+    "Social Media Intern",
+    "Basic Research Intern",
+    "Fulfillment Operations Intern",
+    "HTML Engineer Intern",
+  ])("does not read a keyword into the middle of a word: %s", (role) => {
+    expect(category(role)).toBe("Other");
+  });
+
+  it.each([
+    ["SoC Design Intern", "Embedded Systems"],
+    ["ASICs Verification Intern", "Embedded Systems"],
+    ["SystemVerilog Intern", "Embedded Systems"],
+    ["Intern, RTL/FPGA", "Embedded Systems"],
+    ["LLM Intern", "AI/ML"],
+    ["GenAI Intern", "AI/ML"],
+    ["Quantitative Research Intern", "Quant"],
+    ["Front-End Intern", "SWE"],
+  ])("still recognises %s", (role, expected) => {
+    expect(category(role)).toBe(expected);
+  });
+
+  it("accepts keywords with special characters", () => {
+    expect(categorize(raw({ role: "C++ Intern" }), { Cpp: ["c++"] })).toBe("Cpp");
   });
 });
 
@@ -146,6 +178,24 @@ describe("categorizeAndFilter — location filter", () => {
       opts({ locations: ["Seattle", "CA"] }), // Seattle is a real region; CA is unknown → no subs
     );
     expect(jobs.map((j) => j.location)).toEqual(["Seattle, WA"]);
+  });
+});
+
+describe("categorizeAndFilter — locations written as city names", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const ROWS = ["San Francisco, CA", "San Jose, CA", "Seattle, WA", "Remote"].map((location) => raw({ location }));
+  const kept = (locations: string[]) =>
+    categorizeAndFilter(ROWS, CATEGORIES, opts({ locations })).map((j) => j.location);
+
+  it("matches just that city, alone or next to Remote", () => {
+    expect(kept(["San Francisco"])).toEqual(["San Francisco, CA"]);
+    expect(kept(["Remote", "San Francisco"])).toEqual(["San Francisco, CA", "Remote"]);
+  });
+
+  it("warns about names it does not know", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(kept(["Atlantis"])).toHaveLength(ROWS.length);
+    expect(warn.mock.calls.join()).toMatch(/Atlantis.*NOT filtered/);
   });
 });
 

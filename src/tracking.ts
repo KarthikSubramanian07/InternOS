@@ -1,6 +1,7 @@
 import type { Env } from "./types";
 import { NotionClient, val } from "./notion/client";
 import { P } from "./notion/schema";
+import { timingSafeEqual } from "./util";
 
 // 1x1 transparent GIF.
 const PIXEL = Uint8Array.from([
@@ -21,31 +22,49 @@ function pixelResponse(): Response {
 
 const UUID = /[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}/i;
 
-/** GET /t/o/{pageId}: record an email open, then return the tracking pixel. */
-export async function handleOpen(pageId: string, env: Env, ctx: ExecutionContext): Promise<Response> {
-  if (UUID.test(pageId)) ctx.waitUntil(recordOpen(pageId, env).catch((e) => console.warn("open track:", (e as Error).message)));
+/**
+ * Signature for a tracking URL, so the public /t/ routes only act on links this
+ * Worker put in an email. `target` is the wrapped link, or "" for the open pixel.
+ */
+export async function signTracking(secret: string, pageId: string, target = ""): Promise<string> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, enc.encode(`track|${pageId}|${target}`));
+  return [...new Uint8Array(mac).slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function isSigned(sig: string, env: Env, pageId: string, target = ""): Promise<boolean> {
+  return !!env.WEBHOOK_SECRET && timingSafeEqual(sig, await signTracking(env.WEBHOOK_SECRET, pageId, target));
+}
+
+/** GET /t/o/{pageId}?s=<sig>: record an email open, then return the tracking pixel. */
+export async function handleOpen(pageId: string, sig: string, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const record = env.TRACK_EMAIL_OPENS === "true" && UUID.test(pageId) && (await isSigned(sig, env, pageId));
+  if (record) ctx.waitUntil(recordOpen(pageId, env).catch((e) => console.warn("open track:", (e as Error).message)));
   return pixelResponse();
 }
 
-/** GET /t/c/{pageId}?u=<url>: record a click, then redirect to the real link. */
-export async function handleClick(pageId: string, target: string, env: Env, ctx: ExecutionContext): Promise<Response> {
-  let dest: URL;
-  try {
-    dest = new URL(target);
-  } catch {
-    return new Response("bad target", { status: 400 });
-  }
+/**
+ * GET /t/c/{pageId}?u=<url>&s=<sig>: record a click, then redirect to the real link.
+ * Signed links keep redirecting after tracking is switched off, so links in mail
+ * that was already sent don't break; they just stop being counted.
+ */
+export async function handleClick(
+  pageId: string,
+  target: string,
+  sig: string,
+  env: Env,
+  ctx: ExecutionContext,
+): Promise<Response> {
   // Only allow http(s) redirects — never javascript:/data:/etc.
-  if (dest.protocol !== "http:" && dest.protocol !== "https:") {
-    return new Response("bad target", { status: 400 });
-  }
-  if (UUID.test(pageId)) {
+  if (!isSafeRedirectTarget(target)) return new Response("bad target", { status: 400 });
+  if (!(await isSigned(sig, env, pageId, target))) return new Response("Not found", { status: 404 });
+  if (env.TRACK_EMAIL_OPENS === "true" && UUID.test(pageId)) {
     ctx.waitUntil(bump(env, `clicks:${pageId}`).catch(() => {}));
   }
-  return Response.redirect(dest.toString(), 302);
+  return Response.redirect(new URL(target).toString(), 302);
 }
 
-/** Exported for unit tests. */
 export function isSafeRedirectTarget(target: string): boolean {
   try {
     const u = new URL(target);

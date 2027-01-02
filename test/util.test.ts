@@ -1,5 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import {
+  fetchWithTimeout,
   resolveLocation,
   relativeAgeToIso,
   parseDateOrAge,
@@ -77,6 +80,18 @@ describe("relativeAgeToIso / parseDateOrAge", () => {
   });
 });
 
+describe("dates without a year", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("means the most recent such day, across New Year too", () => {
+    vi.useFakeTimers({ now: new Date("2027-01-05T12:00:00Z") });
+    expect(parseDateOrAge("Jan 05")).toBe("2027-01-05");
+    expect(parseDateOrAge("Dec 20")).toBe("2026-12-20");
+    expect(parseDateOrAge("Sept. 3")).toBe("2026-09-03");
+    expect(parseDateOrAge("Chicago 20")).toBeNull();
+  });
+});
+
 describe("toIsoDate", () => {
   it("parses ISO strings and epoch millis; rejects garbage", () => {
     expect(toIsoDate("2026-01-15T10:00:00Z")).toBe("2026-01-15");
@@ -120,6 +135,27 @@ describe("base64UrlEncode", () => {
   it("produces url-safe base64 without padding", () => {
     const out = base64UrlEncode("subject »");
     expect(out).not.toMatch(/[+/=]/);
+  });
+});
+
+describe("fetchWithTimeout", () => {
+  it("gives up on a response that stalls after its headers", async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200);
+      res.write("{");
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const res = await fetchWithTimeout(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, {}, 200);
+      const outcome = await Promise.race([
+        res.text().then(() => "finished", () => "timed out"),
+        new Promise((done) => setTimeout(() => done("still waiting"), 1500)),
+      ]);
+      expect(outcome).toBe("timed out");
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });
 

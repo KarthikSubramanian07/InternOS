@@ -26,19 +26,40 @@ export function categorize(raw: RawJob, config: CategoryConfig): Category {
 
 function firstMatch(haystack: string, config: CategoryConfig): Category | null {
   if (!haystack) return null;
-  for (const [category, keywords] of Object.entries(config)) {
-    for (const kw of keywords) {
-      if (haystack.includes(kw.toLowerCase())) return category;
-    }
-  }
+  for (const [category, re] of matchersFor(config)) if (re.test(haystack)) return category;
   return null;
+}
+
+const matcherCache = new WeakMap<CategoryConfig, Array<[Category, RegExp]>>();
+
+/** One compiled pattern per category, built once per config rather than per job. */
+function matchersFor(config: CategoryConfig): Array<[Category, RegExp]> {
+  let matchers = matcherCache.get(config);
+  if (!matchers) {
+    matchers = Object.entries(config)
+      .filter(([, keywords]) => keywords.length > 0)
+      .map(([category, keywords]) => [category, new RegExp(`(?<![a-z0-9])(?:${keywords.map(keywordPattern).join("|")})`)]);
+    matcherCache.set(config, matchers);
+  }
+  return matchers;
+}
+
+/**
+ * Keywords match from the start of a word, so "asic" is not found in "basic".
+ * Longer ones may continue ("quant" finds "quantitative"); short ones are mostly
+ * acronyms and must be the whole word, give or take a plural ("soc" is not "social").
+ */
+function keywordPattern(keyword: string): string {
+  const kw = keyword.toLowerCase();
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return kw.length <= 4 ? `${escaped}s?(?![a-z0-9])` : escaped;
 }
 
 export interface FilterOptions {
   internshipsOnly: boolean;
   /** Category names to keep. Empty = keep all. */
   targetCategories: string[];
-  /** Region/metro names to keep (must match keys in config/locations.json). Empty = keep all. */
+  /** Regions, or single cities, listed in config/locations.json to keep. Empty = keep all. */
   locations: string[];
   /** region name -> matching city substrings, from config/locations.json. */
   locationConfig: LocationConfig;
@@ -68,16 +89,18 @@ export function categorizeAndFilter(
 
   // Location targeting has two independent signals: a "Remote" region (matched
   // via the resolveLocation isRemote flag) and physical metros (matched by city
-  // substrings from config). We expand only known config regions into city subs
-  // — an unknown/typo region contributes nothing rather than over-matching as a
-  // naked substring. Remote synonyms are excluded from city subs so a hybrid role
-  // that merely mentions "remote" can't match a physical-metro filter.
+  // substrings from config). A region name expands to all its cities; a city named
+  // on its own matches just that city. Anything not in the config contributes
+  // nothing rather than over-matching as a naked substring. Remote synonyms are
+  // excluded from city subs so a hybrid role that merely mentions "remote" can't
+  // match a physical-metro filter.
   const REMOTE_WORDS = new Set(["remote", "anywhere", "work from home", "wfh", "distributed"]);
   let wantsRemote = false;
   const wantCitySubs: string[] = [];
+  const unknownLocations: string[] = [];
   for (const region of opts.locations) {
     if (!region) continue;
-    if (region.toLowerCase() === "remote") {
+    if (REMOTE_WORDS.has(normalize(region))) {
       wantsRemote = true;
       continue;
     }
@@ -87,9 +110,22 @@ export function categorizeAndFilter(
         const s = sub.toLowerCase();
         if (!REMOTE_WORDS.has(s)) wantCitySubs.push(s);
       }
+      continue;
+    }
+    const city = normalize(region);
+    if (Object.values(opts.locationConfig).some((subs) => subs.some((s) => s.toLowerCase() === city))) {
+      wantCitySubs.push(city);
+    } else {
+      unknownLocations.push(region);
     }
   }
   const hasLocationFilter = wantsRemote || wantCitySubs.length > 0;
+  if (unknownLocations.length) {
+    console.warn(
+      `Profile locations not in config/locations.json, ignored: ${unknownLocations.join(", ")}.` +
+        (hasLocationFilter ? "" : " None are left, so listings are NOT filtered by location."),
+    );
+  }
 
   // Precompute the candidate token set + boosted categories once (not per job).
   const candidate = buildCandidate(opts.resumeText, opts.targetCategories);

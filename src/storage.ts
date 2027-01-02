@@ -1,4 +1,5 @@
 import type { Profile } from "./types";
+import { sleep } from "./util";
 
 /** KV keys. Profile is uploaded by `npm run setup:profile`. */
 export const PROFILE_KEY = "profile";
@@ -10,11 +11,13 @@ const SEEN_CAP = 50000;
 
 /**
  * The dedupe memory: a set of job hashes we've already pushed to Notion.
- * Stored as one newline-delimited KV value — 1 read + 1 write per run, well
+ * Stored as one newline-delimited KV value — 1 read + a few writes per run, well
  * under the free-tier KV write limit (1k/day).
  */
 export class SeenStore {
   private set = new Set<string>();
+  private dirty = false;
+  private lastSavedAt = 0;
 
   constructor(private kv: KVNamespace, private key: string = SEEN_KEY) {}
 
@@ -30,16 +33,23 @@ export class SeenStore {
 
   add(hash: string): void {
     this.set.add(hash);
+    this.dirty = true;
   }
 
   get size(): number {
     return this.set.size;
   }
 
+  /** Persist if anything changed. KV accepts one write per second to the same key. */
   async save(): Promise<void> {
+    if (!this.dirty) return;
+    const wait = this.lastSavedAt + 1100 - Date.now();
+    if (wait > 0) await sleep(wait);
     let arr = [...this.set];
     if (arr.length > SEEN_CAP) arr = arr.slice(arr.length - SEEN_CAP);
     await this.kv.put(this.key, arr.join("\n"));
+    this.dirty = false;
+    this.lastSavedAt = Date.now();
   }
 }
 
@@ -52,24 +62,6 @@ export async function getCursor(kv: KVNamespace): Promise<number> {
 
 export async function setCursor(kv: KVNamespace, n: number): Promise<void> {
   await kv.put(CURSOR_KEY, String(n));
-}
-
-const BOOSTS_KEY = "boosts:categories";
-
-/** Categories that have converted (reached Interview/Offer) get a scoring boost. */
-export async function getBoostedCategories(kv: KVNamespace): Promise<string[]> {
-  const raw = await kv.get(BOOSTS_KEY);
-  if (!raw) return [];
-  try {
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.map(String) : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function setBoostedCategories(kv: KVNamespace, cats: string[]): Promise<void> {
-  await kv.put(BOOSTS_KEY, JSON.stringify([...new Set(cats)]));
 }
 
 export async function loadProfile(kv: KVNamespace): Promise<Profile | null> {

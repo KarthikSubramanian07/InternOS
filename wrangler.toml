@@ -46,10 +46,10 @@ SIMPLIFY_MIN_DATE = "2026-07-04"
 # --- Subrequest budget (Cloudflare free plan = 50 fetches per invocation) ---
 # Company boards are scanned in a rotating window: each run fetches this many
 # boards starting from a KV cursor, then advances. Over several runs the whole
-# company list gets covered. GitHub lists (huge yield, ~7 fetches) run every time.
+# company list gets covered. GitHub lists (huge yield, ~6 fetches) run every time.
 BOARD_FETCHES_PER_RUN = "20"
 # Cap new Notion rows created per run (each is one subrequest). Unwritten jobs
-# are picked up next run. Keep github(~7) + boards + new-rows under 50 on free.
+# are picked up next run. Keep github(~6) + boards + new-rows under 50 on free.
 MAX_NEW_PER_RUN = "20"
 # Email open/click tracking in recruiter-email drafts. "true" embeds a pixel +
 # wraps links (requires WORKER_BASE_URL). Off by default (privacy/deliverability).
