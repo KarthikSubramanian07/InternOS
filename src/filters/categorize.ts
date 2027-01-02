@@ -26,12 +26,33 @@ export function categorize(raw: RawJob, config: CategoryConfig): Category {
 
 function firstMatch(haystack: string, config: CategoryConfig): Category | null {
   if (!haystack) return null;
-  for (const [category, keywords] of Object.entries(config)) {
-    for (const kw of keywords) {
-      if (haystack.includes(kw.toLowerCase())) return category;
-    }
-  }
+  for (const [category, re] of matchersFor(config)) if (re.test(haystack)) return category;
   return null;
+}
+
+const matcherCache = new WeakMap<CategoryConfig, Array<[Category, RegExp]>>();
+
+/** One compiled pattern per category, built once per config rather than per job. */
+function matchersFor(config: CategoryConfig): Array<[Category, RegExp]> {
+  let matchers = matcherCache.get(config);
+  if (!matchers) {
+    matchers = Object.entries(config)
+      .filter(([, keywords]) => keywords.length > 0)
+      .map(([category, keywords]) => [category, new RegExp(`(?<![a-z0-9])(?:${keywords.map(keywordPattern).join("|")})`)]);
+    matcherCache.set(config, matchers);
+  }
+  return matchers;
+}
+
+/**
+ * Keywords match from the start of a word, so "asic" is not found in "basic".
+ * Longer ones may continue ("quant" finds "quantitative"); short ones are mostly
+ * acronyms and must be the whole word, give or take a plural ("soc" is not "social").
+ */
+function keywordPattern(keyword: string): string {
+  const kw = keyword.toLowerCase();
+  const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return kw.length <= 4 ? `${escaped}s?(?![a-z0-9])` : escaped;
 }
 
 export interface FilterOptions {

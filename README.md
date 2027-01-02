@@ -214,7 +214,7 @@ Everything worth tuning is a plain config file or an env var, **no code changes 
 
 | I want to… | Edit |
 | --- | --- |
-| Add/remove role categories or keywords (add "PM", "Data Science", "Embedded Systems") | [`config/categories.json`](config/categories.json) |
+| Add/remove role categories or keywords (add "PM", "Data Science", "Embedded Systems") | [`config/categories.json`](config/categories.json) (matched from the start of a word; keywords of up to 4 letters must be a whole word) |
 | Define/edit location metros (which cities count as "Bay Area", "SoCal", …) | [`config/locations.json`](config/locations.json) |
 | Track more companies | [`config/companies-greenhouse.json`](config/companies-greenhouse.json), `-lever.json`, `-ashby.json` |
 | Change *your* target categories, locations, tone, resume | `private-config.json` → re-run `npm run setup:profile` |

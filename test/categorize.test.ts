@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { categorize, categorizeAndFilter, type FilterOptions } from "../src/filters/categorize";
+import SHIPPED from "../config/categories.json";
 import type { CategoryConfig, LocationConfig, RawJob } from "../src/types";
 
 const CATEGORIES: CategoryConfig = {
@@ -55,6 +56,37 @@ describe("categorize", () => {
   });
   it("defaults to Other", () => {
     expect(categorize(raw({ role: "Barista" }), CATEGORIES)).toBe("Other");
+  });
+});
+
+describe("categorize — shipped keywords", () => {
+  const category = (role: string) => categorize(raw({ role }), SHIPPED);
+
+  it.each([
+    "Sales Associate Intern",
+    "Social Media Intern",
+    "Basic Research Intern",
+    "Fulfillment Operations Intern",
+    "HTML Engineer Intern",
+  ])("does not read a keyword into the middle of a word: %s", (role) => {
+    expect(category(role)).toBe("Other");
+  });
+
+  it.each([
+    ["SoC Design Intern", "Embedded Systems"],
+    ["ASICs Verification Intern", "Embedded Systems"],
+    ["SystemVerilog Intern", "Embedded Systems"],
+    ["Intern, RTL/FPGA", "Embedded Systems"],
+    ["LLM Intern", "AI/ML"],
+    ["GenAI Intern", "AI/ML"],
+    ["Quantitative Research Intern", "Quant"],
+    ["Front-End Intern", "SWE"],
+  ])("still recognises %s", (role, expected) => {
+    expect(category(role)).toBe(expected);
+  });
+
+  it("accepts keywords with special characters", () => {
+    expect(categorize(raw({ role: "C++ Intern" }), { Cpp: ["c++"] })).toBe("Cpp");
   });
 });
 
