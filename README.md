@@ -76,7 +76,7 @@ The LLM is used **only** for drafting, never for scraping or filtering (that's f
 
 All free. Grab these before you start:
 
-1. **[Node.js](https://nodejs.org) 18+** and this repo cloned locally.
+1. **[Node.js](https://nodejs.org) 22+** and this repo cloned locally.
 2. **A [Cloudflare account](https://dash.cloudflare.com/sign-up)** (free) + the Wrangler CLI (`npm i` installs it here).
 3. **A [Notion account](https://notion.so)** + an internal integration.
 4. **A [Groq API key](https://console.groq.com/keys)** (free, no card).
@@ -105,7 +105,7 @@ This is where the dedupe memory and your profile live.
 wrangler kv namespace create JOBS
 ```
 
-Copy the returned `id` (and create a `preview_id` with `--preview` if you want `wrangler dev`) into **`wrangler.toml`**, replacing the `REPLACE_WITH_YOUR_...` placeholders.
+Copy the returned `id` (and create a `preview_id` with `--preview` if you want `wrangler dev`) into **`wrangler.toml`**, replacing the `id` and `preview_id` that are there. Those belong to the maintainer's account and won't work with yours.
 
 ### 2. Set up Notion
 
@@ -181,9 +181,11 @@ npm run deploy
 
 Wrangler prints your Worker URL, e.g. `https://internos.<you>.workers.dev`.
 
+> ⏰ **Scheduled runs are off by default.** Until you turn them on, nothing is scraped or drafted by itself. In [`wrangler.toml`](wrangler.toml), delete the `crons = []` line, uncomment the one below it, and run `npm run deploy` again.
+
 ### 8. *(Optional)* Connect the Notion → Worker webhook for **instant** drafting
 
-**You can skip this entirely.** A cron poll runs every ~10 minutes and drafts any `Apply ✅`-checked row automatically, so checking a box gets you drafts within minutes with **zero Notion-UI setup**. Set up the webhook only if you want *instant* (sub-second) drafting:
+**You can skip this entirely.** Once scheduled runs are on (step 7), a poll runs every ~10 minutes and drafts any `Apply ✅`-checked row automatically, so checking a box gets you drafts within minutes with **zero Notion-UI setup**. Set up the webhook only if you want drafting to start the moment you tick:
 
 1. Open your Notion database → **•••** → **Automations** → **+ New automation**.
 2. Trigger: **`Apply ✅` is checked** (property changed to true).
@@ -204,7 +206,7 @@ Wrangler prints your Worker URL, e.g. `https://internos.<you>.workers.dev`.
 curl -X POST "https://internos.<you>.workers.dev/run?token=YOUR_WEBHOOK_SECRET"
 ```
 
-Watch rows appear in Notion. Then **tick the `Apply ✅` box on any row**, within a few seconds the Resume Draft, Cover Letter Draft, and Recruiter Email Draft fields fill in, and (if you set up Gmail) a draft link appears. Done.
+Watch rows appear in Notion. Then **tick the `Apply ✅` box on any row**, and the Resume Draft, Cover Letter Draft, and Recruiter Email Draft fields fill in, within a minute or so with the webhook or on the next 10-minute poll without it, and (if you set up Gmail) a draft link appears. Done.
 
 ---
 
@@ -218,8 +220,8 @@ Everything worth tuning is a plain config file or an env var, **no code changes 
 | Define/edit location metros (which cities count as "Bay Area", "SoCal", …) | [`config/locations.json`](config/locations.json) |
 | Track more companies | [`config/companies-greenhouse.json`](config/companies-greenhouse.json), `-lever.json`, `-ashby.json` |
 | Change *your* target categories, locations, tone, resume | `private-config.json` → re-run `npm run setup:profile` |
-| Only keep recent postings (default: last 31 days) | `MAX_AGE_DAYS` in [`wrangler.toml`](wrangler.toml) (`0` = off) |
-| Scrape more/less often | `crons` in [`wrangler.toml`](wrangler.toml) |
+| Only keep recent postings (default: last 31 days) | `MAX_AGE_DAYS` in [`wrangler.toml`](wrangler.toml) (`0` = off). Postings without a date are dropped while this is on, which currently includes the whole northwesternfintech list |
+| Turn on scheduled runs, or change how often they happen | `crons` in [`wrangler.toml`](wrangler.toml) |
 | Use a different Groq model | `GROQ_MODEL` in `wrangler.toml` |
 | Include non-intern roles too | set `INTERNSHIPS_ONLY = "false"` |
 | Rename the Notion columns | [`config/notion-schema.json`](config/notion-schema.json) (before running `setup:notion`) |
@@ -232,7 +234,7 @@ Everything worth tuning is a plain config file or an env var, **no code changes 
 
 Cloudflare's **free** Workers plan allows **50 subrequests per invocation**. Scraping 150+ company boards *and* creating Notion rows would blow past that in a single run, so InternOS is built to stay under budget:
 
-- **GitHub lists run every time**, ~7 fetches for thousands of listings. Best yield per subrequest by far.
+- **GitHub lists run every time**, ~6 fetches for thousands of listings. Best yield per subrequest by far.
 - **Company boards rotate.** Each run scans a window of `BOARD_FETCHES_PER_RUN` (default 20) boards, advancing a cursor stored in KV. Over several runs, the whole list gets covered.
 - **New Notion rows are capped** at `MAX_NEW_PER_RUN` (default 20) per run; the rest are picked up next run (they're only marked "seen" once actually created).
 
@@ -272,6 +274,7 @@ internos/
 <details>
 <summary><b>No rows appear after <code>/run</code></b></summary>
 
+- Never any rows unless you call `/run` yourself? Scheduled runs are off until you enable `crons` (step 7).
 - Did you upload your profile? `npm run setup:profile`, the scrape no-ops without it.
 - Check logs: `wrangler tail`. Look for the `InternOS scrape:` summary line.
 - If `matched=0`, your `targetCategories`/`locations` filters may be too narrow. Empty the arrays to keep everything, or widen keywords in `categories.json`.
@@ -281,6 +284,7 @@ internos/
 <details>
 <summary><b>Ticking Apply ✅ doesn't draft anything</b></summary>
 
+- Without the webhook, drafting needs scheduled runs to be on (step 7).
 - Confirm the automation URL includes `?token=YOUR_WEBHOOK_SECRET` and it matches your secret exactly (403 = mismatch).
 - `wrangler tail` and watch for `drafting failed:`, usually a missing `GROQ_API_KEY` or profile.
 - A row is drafted once per 24 hours, so repeated webhooks don't pile up Gmail drafts. A failed attempt is retried on the next poll or tick.
@@ -332,11 +336,11 @@ Handshake (joinhandshake.com) is university-SSO-gated (CalNet at Berkeley) with 
 npm run typecheck      # tsc --noEmit
 npm test               # vitest unit tests (filters, parsers, location logic, Notion mapping)
 npm run test:coverage  # coverage report
-npm run ci             # typecheck + test + dry-run bundle (what CI runs)
+npm run ci             # lint + typecheck + test + dry-run bundle (what CI runs)
 ```
 
-- **CI** (`.github/workflows/ci.yml`) runs typecheck + tests + a dry-run build on every push and PR.
-- **CD** (`.github/workflows/deploy.yml`) deploys to Cloudflare on every push to `main`. Add a repo secret **`CLOUDFLARE_API_TOKEN`** (Settings → Secrets → Actions; create it with the "Edit Cloudflare Workers" template) to enable it. Worker secrets (Notion/Groq/Gmail) live in Cloudflare and persist across deploys.
+- **CI** (`.github/workflows/ci.yml`) runs lint + typecheck + tests + a dry-run build on every push and PR.
+- **CD** (`.github/workflows/deploy.yml`) deploys to Cloudflare when you start it by hand (Actions → Deploy → Run workflow). Add a repo secret **`CLOUDFLARE_API_TOKEN`** (Settings → Secrets → Actions; create it with the "Edit Cloudflare Workers" template) to enable it. Worker secrets (Notion/Groq/Gmail) live in Cloudflare and persist across deploys.
 
 **Want a standalone top-level database** (not nested under a page)? Create a blank full-page database in Notion, share it with your integration, then:
 ```bash
@@ -344,7 +348,7 @@ npm run setup:notion:configure <DATABASE_URL>   # renames columns + adds the Int
 ```
 It is safe to re-run on a live tracker: it only adds missing columns, and stops if it would have to delete a column that holds data.
 
-**Removing listings:** tick **`Dismiss ❌`** on any row, the Worker archives it within ~10 minutes (same poll that generates drafts).
+**Removing listings:** tick **`Dismiss ❌`** on any row, the Worker archives it within ~10 minutes (same poll that generates drafts, so scheduled runs must be on).
 
 ## Contributing
 
