@@ -64,6 +64,8 @@ export async function runScrape(env: Env): Promise<string> {
     slice.push(tasks[(cursor + i) % tasks.length]);
   }
   const nextCursor = tasks.length ? (cursor + slice.length) % tasks.length : 0;
+  // Advance first: if a board ever kills the run, the next run must not start on it again.
+  await setCursor(env.JOBS, nextCursor);
 
   // Boards (concurrency-limited) + GitHub lists, in parallel.
   const [boardRaws, githubRaws] = await Promise.all([
@@ -74,7 +76,6 @@ export async function runScrape(env: Env): Promise<string> {
   const allRaw: RawJob[] = [...boardRaws.flat(), ...githubRaws];
 
   const r = await ingestRaw(env, allRaw, profile);
-  await setCursor(env.JOBS, nextCursor);
 
   const summary =
     `InternOS scrape: boards ${cursor}–${cursor + slice.length - 1} of ${tasks.length}, ` +

@@ -110,7 +110,7 @@ def post_batch(jobs):
         f"{WORKER_URL}/ingest",
         headers={"X-InternOS-Token": SECRET, "Content-Type": "application/json"},
         json={"jobs": jobs},
-        timeout=45,
+        timeout=120,  # up to 40 paced Notion writes; hanging up early cancels the rest
     )
     r.raise_for_status()
     return r.json()
