@@ -103,16 +103,13 @@ export function jobToCreateProperties(job: Job): Record<string, unknown> {
 }
 
 /** Build the `properties` payload to write drafts back into a row. */
-export function draftsToUpdateProperties(input: {
-  drafts: DraftResult;
-  gmailDraftLink?: string | null;
-}): Record<string, unknown> {
-  const { drafts, gmailDraftLink } = input;
+export function draftsToUpdateProperties(input: { drafts: DraftResult }): Record<string, unknown> {
+  const { drafts } = input;
   const bullets = drafts.resume_bullets.map((b) => `• ${b}`).join("\n");
   const email = `Subject: ${drafts.recruiter_email.subject}\n\n${drafts.recruiter_email.body}`;
   const screening = drafts.screening_answers.map((s) => `Q: ${s.question}\nA: ${s.answer}`).join("\n\n");
   const star = drafts.star_stories.map((s) => `• ${s}`).join("\n\n");
-  const props: Record<string, unknown> = {
+  return {
     [P.resumeDraft]: val.richText(bullets),
     [P.coverLetterDraft]: val.richText(drafts.cover_letter),
     [P.recruiterEmailDraft]: val.richText(email),
@@ -120,8 +117,6 @@ export function draftsToUpdateProperties(input: {
     [P.starStories]: val.richText(star),
     [P.missingKeywords]: val.richText(drafts.missing_keywords.join(", ")),
   };
-  if (gmailDraftLink) props[P.gmailDraftLink] = val.url(gmailDraftLink);
-  return props;
 }
 
 // --- Reading a page back (webhook side) --------------------------------------

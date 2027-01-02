@@ -72,15 +72,14 @@ describe("draftsToUpdateProperties", () => {
     screening_answers: [{ question: "Why us?", answer: "Because X." }],
     star_stories: ["Situation... Task... Action... Result."],
   };
-  it("formats bullets, cover letter, and email; includes the gmail link when present", () => {
-    const props = draftsToUpdateProperties({ drafts, gmailDraftLink: "https://mail.google.com/#drafts" }) as Record<string, any>;
+  it("formats bullets, cover letter, and email", () => {
+    const props = draftsToUpdateProperties({ drafts }) as Record<string, any>;
     const bullets = props[P.resumeDraft].rich_text.map((t: any) => t.text.content).join("");
     expect(bullets).toContain("• Did X");
     const email = props[P.recruiterEmailDraft].rich_text.map((t: any) => t.text.content).join("");
     expect(email).toContain("Subject: Intern interest");
-    expect(props[P.gmailDraftLink].url).toContain("mail.google.com");
   });
-  it("omits the gmail link when absent", () => {
+  it("leaves the gmail link column alone", () => {
     const props = draftsToUpdateProperties({ drafts }) as Record<string, any>;
     expect(props[P.gmailDraftLink]).toBeUndefined();
   });

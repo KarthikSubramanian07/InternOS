@@ -283,7 +283,8 @@ internos/
 
 - Confirm the automation URL includes `?token=YOUR_WEBHOOK_SECRET` and it matches your secret exactly (403 = mismatch).
 - `wrangler tail` and watch for `drafting failed:`, usually a missing `GROQ_API_KEY` or profile.
-- Re-firing is idempotent for 24h. To force a re-draft, uncheck and re-check the box (a failed attempt clears the guard automatically).
+- A row is drafted once per 24 hours, so repeated webhooks don't pile up Gmail drafts. A failed attempt is retried on the next poll or tick.
+- To get a fresh draft sooner, set the automation to fire on *any* change to `Apply ✅` (not only "is checked"), then untick and re-tick the box. Without the webhook, clear the Resume Draft cell and leave the box ticked; it is redrafted once the 24 hours are up.
 </details>
 
 <details>
