@@ -177,17 +177,11 @@ export function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Fetch with a timeout so a single slow board can't stall the whole cron run. */
+/** Fetch with a timeout, covering the body too, so one slow board can't stall the whole run. */
 export async function fetchWithTimeout(
   url: string,
   init: RequestInit = {},
   timeoutMs = 15000,
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    clearTimeout(timer);
-  }
+  return fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }

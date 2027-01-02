@@ -1,5 +1,8 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import {
+  fetchWithTimeout,
   resolveLocation,
   relativeAgeToIso,
   parseDateOrAge,
@@ -132,6 +135,27 @@ describe("base64UrlEncode", () => {
   it("produces url-safe base64 without padding", () => {
     const out = base64UrlEncode("subject »");
     expect(out).not.toMatch(/[+/=]/);
+  });
+});
+
+describe("fetchWithTimeout", () => {
+  it("gives up on a response that stalls after its headers", async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(200);
+      res.write("{");
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    try {
+      const res = await fetchWithTimeout(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, {}, 200);
+      const outcome = await Promise.race([
+        res.text().then(() => "finished", () => "timed out"),
+        new Promise((done) => setTimeout(() => done("still waiting"), 1500)),
+      ]);
+      expect(outcome).toBe("timed out");
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });
 
