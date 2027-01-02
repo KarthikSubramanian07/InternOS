@@ -2,8 +2,9 @@
 /**
  * One-time local OAuth flow to obtain a Gmail refresh token.
  *
- * Uses the gmail.compose scope ONLY — the resulting token can create drafts but
- * physically cannot send email. Run:  npm run auth:gmail
+ * Requests the gmail.compose scope ONLY, the narrowest one that can create drafts.
+ * InternOS never sends email, but Google lets this scope send too, so keep the
+ * token secret. Run:  npm run auth:gmail
  *
  * Prereqs: a Google Cloud OAuth client (type "Desktop app" is easiest — it allows
  * loopback redirects). Put its id/secret in .env as GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET.

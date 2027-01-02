@@ -153,7 +153,7 @@ Skip this and everything still works, you just won't get auto-staged Gmail draft
 npm run auth:gmail
 ```
 
-It opens Google's consent screen (requesting **only** `gmail.compose`, draft creation, **never** send), then prints your refresh token. Save all three as secrets:
+It opens Google's consent screen (requesting **only** `gmail.compose`, the permission for managing drafts), then prints your refresh token. Save all three as secrets:
 
 ```bash
 wrangler secret put GMAIL_CLIENT_ID
@@ -161,7 +161,7 @@ wrangler secret put GMAIL_CLIENT_SECRET
 wrangler secret put GMAIL_REFRESH_TOKEN
 ```
 
-> 🛡️ **By design, InternOS physically cannot send email.** It only ever requests the `gmail.compose` scope, so the worst it can do is leave a draft in *your* Drafts folder. You add the recipient and hit send. Always.
+> 🛡️ **InternOS only ever creates drafts.** There is no code in it that sends email: it leaves a draft in *your* Drafts folder, you add the recipient and hit send. Google has no drafts-only permission, though, so `gmail.compose` would technically also allow sending. Treat the refresh token like a password, and revoke it at [myaccount.google.com/permissions](https://myaccount.google.com/permissions) if it ever leaks.
 
 ### 6. Fill in your profile & upload it
 

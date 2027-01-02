@@ -6,7 +6,8 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const DRAFTS_URL = "https://gmail.googleapis.com/gmail/v1/users/me/drafts";
 
 /**
- * Create a Gmail *draft* (never sends — we only ever request the compose scope).
+ * Create a Gmail *draft*. Nothing in InternOS sends email, although the compose
+ * scope it needs would allow it.
  * Returns a link to the drafts folder. Throws if Gmail isn't configured, which
  * the caller treats as non-fatal (drafts still get written into Notion).
  */
