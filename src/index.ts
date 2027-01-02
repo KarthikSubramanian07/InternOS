@@ -39,13 +39,20 @@ export default {
       return Response.json({ ok: true, service: "internos" });
     }
 
-    // Email open tracking: 1x1 pixel. Public (no secret) — recipients hit it.
+    // Email open tracking: 1x1 pixel. Public — recipients hit it; the URL is signed.
     if (url.pathname.startsWith("/t/o/")) {
-      return handleOpen(url.pathname.slice("/t/o/".length), env, ctx);
+      return handleOpen(url.pathname.slice("/t/o/".length), url.searchParams.get("s") ?? "", env, ctx);
     }
-    // Email click tracking: log + redirect to ?u=<target>.
+    // Email click tracking: log + redirect to ?u=<target>, if the link is one we signed.
     if (url.pathname.startsWith("/t/c/")) {
-      return handleClick(url.pathname.slice("/t/c/".length), url.searchParams.get("u") ?? "", env, ctx);
+      const { searchParams } = url;
+      return handleClick(
+        url.pathname.slice("/t/c/".length),
+        searchParams.get("u") ?? "",
+        searchParams.get("s") ?? "",
+        env,
+        ctx,
+      );
     }
 
     // Application-funnel analytics (protected by the shared secret).

@@ -113,8 +113,8 @@ async function processDrafting(pageId: string, env: Env): Promise<boolean> {
 
   try {
     const tracking =
-      env.TRACK_EMAIL_OPENS === "true" && env.WORKER_BASE_URL
-        ? { pageId, baseUrl: env.WORKER_BASE_URL }
+      env.TRACK_EMAIL_OPENS === "true" && env.WORKER_BASE_URL && env.WEBHOOK_SECRET
+        ? { pageId, baseUrl: env.WORKER_BASE_URL, secret: env.WEBHOOK_SECRET }
         : undefined;
     const gmailLink = await createGmailDraft(
       env,
