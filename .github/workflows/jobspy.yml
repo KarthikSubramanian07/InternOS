@@ -17,6 +17,9 @@ on:
   # schedule:
   #   - cron: "0 12 * * *"   # daily at 12:00 UTC
 
+permissions:
+  contents: read
+
 jobs:
   ingest:
     runs-on: ubuntu-latest

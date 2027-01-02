@@ -15,9 +15,12 @@ name: Deploy
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  group: deploy
+  cancel-in-progress: false # never stop a deploy halfway
 
 jobs:
   deploy:
