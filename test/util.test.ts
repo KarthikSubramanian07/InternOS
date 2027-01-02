@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import {
   resolveLocation,
   relativeAgeToIso,
@@ -74,6 +74,18 @@ describe("relativeAgeToIso / parseDateOrAge", () => {
     expect(parseDateOrAge("2026-06-01")).toBe("2026-06-01");
     expect(parseDateOrAge("3d")).toBe(daysAgoIso(3));
     expect(parseDateOrAge("garbage")).toBeNull();
+  });
+});
+
+describe("dates without a year", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("means the most recent such day, across New Year too", () => {
+    vi.useFakeTimers({ now: new Date("2027-01-05T12:00:00Z") });
+    expect(parseDateOrAge("Jan 05")).toBe("2027-01-05");
+    expect(parseDateOrAge("Dec 20")).toBe("2026-12-20");
+    expect(parseDateOrAge("Sept. 3")).toBe("2026-09-03");
+    expect(parseDateOrAge("Chicago 20")).toBeNull();
   });
 });
 

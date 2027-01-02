@@ -123,9 +123,18 @@ export function relativeAgeToIso(input: unknown): string | null {
   return isoDaysAgo(days);
 }
 
+/** "Dec 20" → the most recent Dec 20. `new Date` alone would pick the year 2001. */
+function yearlessToIso(input: unknown): string | null {
+  const t = typeof input === "string" ? input.trim() : "";
+  if (!/^[A-Za-z]{3,9}\.? \d{1,2}$/.test(t)) return null;
+  const year = new Date().getUTCFullYear();
+  const iso = toIsoDate(`${t} ${year} UTC`);
+  return iso && iso > isoDaysAgo(0) ? toIsoDate(`${t} ${year - 1} UTC`) : iso;
+}
+
 /** Absolute date first, then relative age. Used for the GitHub list date/age columns. */
 export function parseDateOrAge(input: unknown): string | null {
-  return toIsoDate(input) ?? relativeAgeToIso(input);
+  return yearlessToIso(input) ?? toIsoDate(input) ?? relativeAgeToIso(input);
 }
 
 /** UTF-8 → base64url (no padding). Used for the Gmail RFC-822 raw message. */
