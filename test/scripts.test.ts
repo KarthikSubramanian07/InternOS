@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -72,5 +72,46 @@ describe("configure-notion", () => {
     ]);
     expect(r.status).toBe(0);
     expect(r.patches[0].properties).toEqual({ Name: { name: "Company" }, Tags: null });
+  });
+});
+
+/** Run upload-profile.mjs with a stand-in for npx that records what it was given. */
+function upload(profile: unknown, exitCode = 0) {
+  const dir = mkdtempSync(join(tmpdir(), "internos-test-"));
+  const file = join(dir, "profile.json");
+  writeFileSync(file, JSON.stringify(profile));
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(
+    join(dir, "bin", "npx"),
+    `#!/bin/sh
+while [ "$1" != "--path" ]; do shift; done
+echo "$2" > "${dir}/path"
+cp "$2" "${dir}/uploaded"
+exit ${exitCode}
+`,
+    { mode: 0o755 },
+  );
+  const r = spawnSync(process.execPath, [resolve("scripts/upload-profile.mjs"), file], {
+    encoding: "utf8",
+    env: { PATH: `${join(dir, "bin")}:${process.env.PATH}` },
+  });
+  const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8").trim() : null);
+  return { status: r.status, stderr: r.stderr, tempFile: read("path"), uploaded: read("uploaded") };
+}
+
+describe("upload-profile", () => {
+  const PROFILE = { name: "Ada", resumeText: "python", targetCategories: ["SWE"] };
+
+  it("accepts an empty targetCategories list but not a missing one", () => {
+    const all = { ...PROFILE, targetCategories: [] };
+    expect(JSON.parse(upload(all).uploaded!)).toEqual(all);
+    expect(upload({ ...PROFILE, targetCategories: undefined }).uploaded).toBeNull();
+  });
+
+  it.each([0, 1])("leaves no copy of the resume behind when the upload exits with %i", (code) => {
+    const r = upload(PROFILE, code);
+    expect(r.status).toBe(code);
+    expect(r.tempFile).toBeTruthy();
+    expect(existsSync(r.tempFile!)).toBe(false);
   });
 });

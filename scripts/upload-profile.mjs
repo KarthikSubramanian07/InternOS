@@ -5,7 +5,7 @@
  *
  * Your profile never touches the repo — it lives only in your KV namespace.
  */
-import { readFileSync, writeFileSync, existsSync, mkdtempSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +30,8 @@ try {
 // Minimal validation against the required fields in config.schema.json.
 const missing = ["name", "resumeText", "targetCategories"].filter((k) => {
   const v = profile[k];
-  return v == null || (Array.isArray(v) ? v.length === 0 : String(v).trim() === "");
+  // An empty targetCategories list is valid: it means "keep every category".
+  return k === "targetCategories" ? !Array.isArray(v) : v == null || String(v).trim() === "";
 });
 if (missing.length) {
   console.error(`\n✖ ${FILE} is missing required field(s): ${missing.join(", ")}\n`);
@@ -54,7 +55,8 @@ try {
   /* categories.json optional here */
 }
 
-const tmp = join(mkdtempSync(join(tmpdir(), "internos-")), "profile.json");
+const tmpDir = mkdtempSync(join(tmpdir(), "internos-"));
+const tmp = join(tmpDir, "profile.json");
 writeFileSync(tmp, JSON.stringify(profile));
 
 console.log(`\nUploading ${FILE} → KV key "profile" (remote)...\n`);
@@ -65,6 +67,7 @@ const result = spawnSync(
   ["wrangler", "kv", "key", "put", "profile", "--binding", "JOBS", "--path", tmp, "--remote", "--preview", "false"],
   { stdio: "inherit", shell: process.platform === "win32" },
 );
+rmSync(tmpDir, { recursive: true, force: true }); // it holds the full resume
 
 if (result.status !== 0) {
   console.error(
