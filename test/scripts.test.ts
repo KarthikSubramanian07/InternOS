@@ -108,6 +108,11 @@ describe("upload-profile", () => {
     expect(upload({ ...PROFILE, targetCategories: undefined }).uploaded).toBeNull();
   });
 
+  it("warns about locations that are not in the config", () => {
+    const { stderr } = upload({ ...PROFILE, locations: ["Remote", "New York", "Atlantis"] });
+    expect(stderr).toContain("locations not found in locations.json: Atlantis\n");
+  });
+
   it.each([0, 1])("leaves no copy of the resume behind when the upload exits with %i", (code) => {
     const r = upload(PROFILE, code);
     expect(r.status).toBe(code);

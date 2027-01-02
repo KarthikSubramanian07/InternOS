@@ -50,7 +50,7 @@
     },
     "locations": {
       "type": "array",
-      "description": "Preferred locations (substring match). Empty = no location filtering.",
+      "description": "Regions (\"Bay Area\", \"Remote\") or single cities (\"San Francisco\") to keep. Each must be listed in config/locations.json; anything else is ignored with a warning. Empty = no location filtering.",
       "items": { "type": "string" },
       "default": [],
       "examples": [["Remote", "New York", "San Francisco", "Seattle"]]

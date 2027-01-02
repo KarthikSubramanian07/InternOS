@@ -55,7 +55,7 @@ export interface Profile {
   resumeText: string;
   /** Category names to keep. Empty array = keep all categories. */
   targetCategories: string[];
-  /** Preferred location substrings. Empty/absent = no location filtering. */
+  /** Regions or cities from config/locations.json. Empty/absent = no location filtering. */
   locations?: string[];
   remotePreference?: "any" | "remote" | "onsite" | "hybrid";
   tone?: string;

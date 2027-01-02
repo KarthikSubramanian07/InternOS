@@ -38,7 +38,7 @@ export interface FilterOptions {
   internshipsOnly: boolean;
   /** Category names to keep. Empty = keep all. */
   targetCategories: string[];
-  /** Region/metro names to keep (must match keys in config/locations.json). Empty = keep all. */
+  /** Regions, or single cities, listed in config/locations.json to keep. Empty = keep all. */
   locations: string[];
   /** region name -> matching city substrings, from config/locations.json. */
   locationConfig: LocationConfig;
@@ -68,16 +68,18 @@ export function categorizeAndFilter(
 
   // Location targeting has two independent signals: a "Remote" region (matched
   // via the resolveLocation isRemote flag) and physical metros (matched by city
-  // substrings from config). We expand only known config regions into city subs
-  // — an unknown/typo region contributes nothing rather than over-matching as a
-  // naked substring. Remote synonyms are excluded from city subs so a hybrid role
-  // that merely mentions "remote" can't match a physical-metro filter.
+  // substrings from config). A region name expands to all its cities; a city named
+  // on its own matches just that city. Anything not in the config contributes
+  // nothing rather than over-matching as a naked substring. Remote synonyms are
+  // excluded from city subs so a hybrid role that merely mentions "remote" can't
+  // match a physical-metro filter.
   const REMOTE_WORDS = new Set(["remote", "anywhere", "work from home", "wfh", "distributed"]);
   let wantsRemote = false;
   const wantCitySubs: string[] = [];
+  const unknownLocations: string[] = [];
   for (const region of opts.locations) {
     if (!region) continue;
-    if (region.toLowerCase() === "remote") {
+    if (REMOTE_WORDS.has(normalize(region))) {
       wantsRemote = true;
       continue;
     }
@@ -87,9 +89,22 @@ export function categorizeAndFilter(
         const s = sub.toLowerCase();
         if (!REMOTE_WORDS.has(s)) wantCitySubs.push(s);
       }
+      continue;
+    }
+    const city = normalize(region);
+    if (Object.values(opts.locationConfig).some((subs) => subs.some((s) => s.toLowerCase() === city))) {
+      wantCitySubs.push(city);
+    } else {
+      unknownLocations.push(region);
     }
   }
   const hasLocationFilter = wantsRemote || wantCitySubs.length > 0;
+  if (unknownLocations.length) {
+    console.warn(
+      `Profile locations not in config/locations.json, ignored: ${unknownLocations.join(", ")}.` +
+        (hasLocationFilter ? "" : " None are left, so listings are NOT filtered by location."),
+    );
+  }
 
   // Precompute the candidate token set + boosted categories once (not per job).
   const candidate = buildCandidate(opts.resumeText, opts.targetCategories);

@@ -55,6 +55,18 @@ try {
   /* categories.json optional here */
 }
 
+try {
+  const regions = JSON.parse(readFileSync("config/locations.json", "utf8"));
+  const known = new Set(Object.entries(regions).flat(2).map((s) => s.toLowerCase()));
+  const unknown = (profile.locations || []).filter((l) => !known.has(String(l).trim().toLowerCase()));
+  if (unknown.length) {
+    console.warn(`⚠  locations not found in locations.json: ${unknown.join(", ")}`);
+    console.warn("   (add them to config/locations.json, or they will be ignored)\n");
+  }
+} catch {
+  /* locations.json optional here */
+}
+
 const tmpDir = mkdtempSync(join(tmpdir(), "internos-"));
 const tmp = join(tmpDir, "profile.json");
 writeFileSync(tmp, JSON.stringify(profile));
