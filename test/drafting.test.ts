@@ -1,6 +1,40 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { stripDashes } from "../src/util";
-import { sanitize } from "../src/drafting/groq";
+import { draftApplication, sanitize } from "../src/drafting/groq";
+import { DRAFT, fakeEnv, groqReply } from "./helpers";
+
+const JOB = { company: "Acme", role: "SWE Intern", location: "", url: "", category: "", description: "", applyChecked: true };
+const PROFILE = { name: "Ada", resumeText: "python", targetCategories: [] };
+
+/** Answer successive Groq calls with `replies`; returns the prompts that were sent. */
+function stubGroq(...replies: unknown[]): string[] {
+  const prompts: string[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: any) => {
+    prompts.push(JSON.parse(init.body).messages.map((m: any) => m.content).join("\n"));
+    return groqReply(replies[prompts.length - 1]);
+  });
+  return prompts;
+}
+afterEach(() => vi.unstubAllGlobals());
+
+describe("draftApplication", () => {
+  it("applies the reviewer's rewrites without losing what the reviewer did not return", async () => {
+    stubGroq(DRAFT, { cover_letter: "Better letter", recruiter_email: { body: "Better body" } });
+    const out = await draftApplication(fakeEnv().env, JOB, PROFILE);
+    expect(out).toEqual({
+      ...DRAFT,
+      cover_letter: "Better letter",
+      recruiter_email: { subject: DRAFT.recruiter_email.subject, body: "Better body" },
+    });
+  });
+
+  it("ignores interview answers the reviewer makes up, since it never saw the originals", async () => {
+    stubGroq(DRAFT, { ...DRAFT, star_stories: ["Invented"], missing_keywords: [] });
+    const out = await draftApplication(fakeEnv().env, JOB, PROFILE);
+    expect(out.star_stories).toEqual(DRAFT.star_stories);
+    expect(out.missing_keywords).toEqual(DRAFT.missing_keywords);
+  });
+});
 
 describe("stripDashes", () => {
   it("replaces a spaced em-dash with a comma", () => {

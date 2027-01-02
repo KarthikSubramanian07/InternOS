@@ -14,6 +14,13 @@ const OUTPUT_SHAPE = `{
   "star_stories": ["string", "..."]
 }`;
 
+/** The reviewer only sees, and only rewrites, the three written artifacts. */
+const REVIEW_SHAPE = `{
+  "resume_bullets": ["string", "..."],
+  "cover_letter": "string",
+  "recruiter_email": { "subject": "string", "body": "string" }
+}`;
+
 // Phrases that read as generic AI filler. The model is told to avoid them, and we
 // do not hard-strip them (that would mangle sentences) but they anchor the rule.
 const BANNED_PHRASES = [
@@ -69,7 +76,7 @@ export async function draftApplication(
 
 async function runDrafter(env: Env, job: PageJob, profile: Profile): Promise<DraftResult> {
   const messages = buildDrafterMessages(job, profile);
-  return draftLoop(env, messages);
+  return draftLoop(env, messages, OUTPUT_SHAPE);
 }
 
 async function runReviewer(
@@ -79,11 +86,20 @@ async function runReviewer(
   draft: DraftResult,
 ): Promise<DraftResult> {
   const messages = buildReviewerMessages(job, profile, draft);
-  return draftLoop(env, messages);
+  const reviewed = await draftLoop(env, messages, REVIEW_SHAPE);
+  return {
+    ...draft,
+    resume_bullets: reviewed.resume_bullets.length ? reviewed.resume_bullets : draft.resume_bullets,
+    cover_letter: reviewed.cover_letter || draft.cover_letter,
+    recruiter_email: {
+      subject: reviewed.recruiter_email.subject || draft.recruiter_email.subject,
+      body: reviewed.recruiter_email.body || draft.recruiter_email.body,
+    },
+  };
 }
 
 /** Call Groq up to twice, retrying once if the reply is not parseable JSON. */
-async function draftLoop(env: Env, messages: ChatMessage[]): Promise<DraftResult> {
+async function draftLoop(env: Env, messages: ChatMessage[], shape: string): Promise<DraftResult> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
@@ -93,7 +109,7 @@ async function draftLoop(env: Env, messages: ChatMessage[]): Promise<DraftResult
       lastErr = err;
       messages.push({
         role: "user",
-        content: `Your previous reply was not valid JSON I could parse. Reply again with ONLY a JSON object of exactly this shape, nothing else:\n${OUTPUT_SHAPE}`,
+        content: `Your previous reply was not valid JSON I could parse. Reply again with ONLY a JSON object of exactly this shape, nothing else:\n${shape}`,
       });
     }
   }
@@ -167,7 +183,7 @@ function buildReviewerMessages(job: PageJob, profile: Profile, draft: DraftResul
     "Make it as targeted and compelling as possible while keeping it truthful.",
     STYLE_RULES,
     "Improve keyword coverage against the job description using ONLY skills the applicant genuinely has. Cut anything vague, passive, or cliched. Tighten to the length limits.",
-    `Return the improved application as ONLY a single valid JSON object of exactly this shape:\n${OUTPUT_SHAPE}`,
+    `Return the improved application as ONLY a single valid JSON object of exactly this shape:\n${REVIEW_SHAPE}`,
   ].join(" ");
 
   const current = JSON.stringify(
