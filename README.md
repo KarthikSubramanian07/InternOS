@@ -341,6 +341,7 @@ npm run ci             # typecheck + test + dry-run bundle (what CI runs)
 ```bash
 npm run setup:notion:configure <DATABASE_URL>   # renames columns + adds the InternOS schema
 ```
+It is safe to re-run on a live tracker: it only adds missing columns, and stops if it would have to delete a column that holds data.
 
 **Removing listings:** tick **`Dismiss ❌`** on any row, the Worker archives it within ~10 minutes (same poll that generates drafts).
 
