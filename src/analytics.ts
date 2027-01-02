@@ -1,7 +1,6 @@
 import type { Env } from "./types";
 import { NotionClient } from "./notion/client";
 import { P } from "./notion/schema";
-import { setBoostedCategories } from "./storage";
 
 const DAY_MS = 86400000;
 
@@ -80,7 +79,7 @@ export async function computeStats(env: Env): Promise<Stats> {
 
 /**
  * Outcome-driven recalibration: categories that reached Interview/Offer become
- * "boosted" so similar roles rank higher on future scrapes. Persists to KV.
+ * "boosted" so similar roles rank higher in this run.
  */
 export async function refreshBoosts(env: Env): Promise<string[]> {
   const notion = new NotionClient(env.NOTION_TOKEN);
@@ -96,7 +95,5 @@ export async function refreshBoosts(env: Env): Promise<string[]> {
     const c = p.properties?.[P.category]?.select?.name;
     if (c) cats.add(c);
   }
-  const boosted = [...cats];
-  await setBoostedCategories(env.JOBS, boosted);
-  return boosted;
+  return [...cats];
 }

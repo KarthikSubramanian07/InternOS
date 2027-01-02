@@ -19,11 +19,9 @@ export function hashJob(job: Pick<Job, "company" | "role" | "location">): string
 
 /** Loose location normalization so "San Jose" and "San Jose, CA" dedupe together. */
 function normalizeLocation(loc: string): string {
-  const n = normalize(loc);
-  if (!n || /remote|anywhere|us|usa|united states/.test(n)) return n.split(/[,;]/)[0].trim();
   // Keep only the first locality token (before a comma/semicolon) to fold
   // "City, State" and "City" variants of the same posting together.
-  return n.split(/[,;]/)[0].trim();
+  return normalize(loc).split(/[,;]/)[0].trim();
 }
 
 function fnv1a(str: string, seed: number): string {
