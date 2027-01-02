@@ -218,6 +218,10 @@ function applicantBlock(profile: Profile): string {
     profile.email ? `Email: ${profile.email}` : "",
     profile.phone ? `Phone: ${profile.phone}` : "",
     links ? `Links: ${links}` : "",
+    profile.remotePreference && profile.remotePreference !== "any"
+      ? `Work arrangement preference: ${profile.remotePreference}`
+      : "",
+    profile.tone ? `Voice/tone to write in: ${profile.tone}` : "",
     "",
     "APPLICANT BACKGROUND:",
     truncate(profile.resumeText, 6000),

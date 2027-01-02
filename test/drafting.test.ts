@@ -36,6 +36,18 @@ describe("draftApplication", () => {
   });
 });
 
+describe("writing preferences", () => {
+  it("passes the profile's tone and remote preference to both passes", async () => {
+    const prompts = stubGroq(DRAFT, DRAFT);
+    await draftApplication(fakeEnv().env, JOB, { ...PROFILE, tone: "dry and brief", remotePreference: "hybrid" });
+    expect(prompts).toHaveLength(2);
+    for (const p of prompts) {
+      expect(p).toContain("dry and brief");
+      expect(p).toContain("hybrid");
+    }
+  });
+});
+
 describe("stripDashes", () => {
   it("replaces a spaced em-dash with a comma", () => {
     expect(stripDashes("I built X — it cut latency")).toBe("I built X, it cut latency");
