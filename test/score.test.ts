@@ -31,6 +31,11 @@ describe("matchScore", () => {
     expect(good.score).toBeGreaterThanOrEqual(60);
   });
 
+  it("ignores the full stop after a skill at the end of a sentence", () => {
+    const score = (description: string) => matchScore("Python React Node.js", [], { role: "Intern", description }).score;
+    expect(score("Python. React. Node.js.")).toBe(score("Python React Node.js"));
+  });
+
   it("penalizes senior roles (wrong seniority for an intern)", () => {
     const senior = matchScore(RESUME, ["SWE"], {
       role: "Senior Staff Software Engineer",

@@ -16,7 +16,8 @@ const STOPWORDS = new Set([
 function tokenSet(text: string): Set<string> {
   const out = new Set<string>();
   const matches = (text || "").toLowerCase().match(/[a-z0-9+#.]{2,}/g) || [];
-  for (const t of matches) {
+  for (const m of matches) {
+    const t = m.replace(/\.+$/, ""); // "Python." is "python"; "node.js" stays whole
     if (t.length >= 3 && !STOPWORDS.has(t)) out.add(t);
   }
   return out;
